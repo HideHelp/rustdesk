@@ -41,6 +41,8 @@ lazy_static::lazy_static! {
 }
 
 fn initialize(app_dir: &str, custom_client_config: &str) {
+    // Help: must run before anything reads the config.
+    crate::common::apply_branding();
     // On mobile `global_init` below comes after the custom client's signature is verified.
     crate::common::init_sodium();
     flutter::async_tasks::start_flutter_async_runner();
@@ -3083,6 +3085,8 @@ pub mod server_side {
         home_dir: JString,
         custom_client_config: JString,
     ) {
+        // Help: must run before anything reads the config.
+        crate::common::apply_branding();
         log::debug!("startServer from jvm");
         // Started at boot, the service runs without the Flutter side and its `initialize`.
         crate::common::init_sodium();

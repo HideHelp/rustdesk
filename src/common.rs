@@ -1231,6 +1231,14 @@ pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
     result
 }
 
+/// Help: name shown to the user instead of "RustDesk".
+pub const BRAND_APP_NAME: &str = "Help";
+
+/// Help: set the app name before any config is read (config files are named after it).
+pub fn apply_branding() {
+    *hbb_common::config::APP_NAME.write().unwrap() = BRAND_APP_NAME.to_owned();
+}
+
 #[inline]
 pub fn get_app_name() -> String {
     hbb_common::config::APP_NAME.read().unwrap().clone()

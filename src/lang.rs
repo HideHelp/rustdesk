@@ -208,6 +208,9 @@ pub fn translate_locale(name: String, locale: &str) -> String {
         locale,
         cjk_ui_unavailable(),
     );
+    // Help: the interface is English only, whatever the device language is.
+    let _ = lang;
+    let lang = "en".to_owned();
     let m = match lang.as_str() {
         "fr" => fr::T.deref(),
         "zh-cn" => cn::T.deref(),

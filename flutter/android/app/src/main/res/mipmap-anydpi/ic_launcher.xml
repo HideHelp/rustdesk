@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Help launcher icon for Android 7.1 and older (newer versions use mipmap-anydpi-v26). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="1254"
+    android:viewportHeight="1254">
+    <path
+        android:fillColor="#00A341"
+        android:pathData="M627,68 C760,155 920,225 1084,260 L1084,400 C1084,640 1040,880 627,1123 C214,880 170,640 170,400 L170,260 C334,225 494,155 627,68 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M627,125 C500,205 360,262 215,296 L215,400 C215,620 250,830 627,1068 Z" />
+</vector>
