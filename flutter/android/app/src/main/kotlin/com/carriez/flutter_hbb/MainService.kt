@@ -189,6 +189,16 @@ class MainService : Service() {
     private val powerManager: PowerManager by lazy { applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager }
     private val wakeLock: PowerManager.WakeLock by lazy { powerManager.newWakeLock(PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "rustdesk:wakelock")}
 
+    // Help: while a session is capturing, keep the screen on (dimmed) so the mirrored
+    // display keeps producing frames; without this the image freezes when the phone
+    // screen turns off. Released in stopCapture.
+    private val captureWakeLock: PowerManager.WakeLock by lazy {
+        powerManager.newWakeLock(
+            PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            "rustdesk:capture"
+        ).apply { setReferenceCounted(false) }
+    }
+
     companion object {
         private var _isReady = false // media permission ready status
         private var _isStart = false // screen capture start status
@@ -610,6 +620,11 @@ class MainService : Service() {
         captureRestartInVoiceCall = false
         checkMediaPermission()
         _isStart = true
+        try {
+            if (!captureWakeLock.isHeld) captureWakeLock.acquire()
+        } catch (e: Exception) {
+            Log.w(logTag, "capture wakelock acquire failed: $e")
+        }
         FFI.setFrameRawEnable("video",true)
         MainActivity.rdClipboardManager?.setCaptureStarted(_isStart)
         return true
@@ -635,6 +650,11 @@ class MainService : Service() {
         captureRestartInVoiceCall = false
         FFI.setFrameRawEnable("video",false)
         _isStart = false
+        try {
+            if (captureWakeLock.isHeld) captureWakeLock.release()
+        } catch (e: Exception) {
+            Log.w(logTag, "capture wakelock release failed: $e")
+        }
         MainActivity.rdClipboardManager?.setCaptureStarted(_isStart)
         // release video
         if (reuseVirtualDisplay) {
