@@ -191,6 +191,8 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+          # Help: optional shared permanent password, compiled into the app.
+          HELP_PERMANENT_PASSWORD: ${{ secrets.HELP_PERMANENT_PASSWORD }}
         run: |
           rustup target add ${{ matrix.job.target }}
           cargo install cargo-ndk --version ${{ env.CARGO_NDK_VERSION }} --locked

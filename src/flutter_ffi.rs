@@ -83,6 +83,8 @@ fn initialize(app_dir: &str, custom_client_config: &str) {
     {
         let _ = crate::common::global_init();
     }
+    #[cfg(target_os = "android")]
+    crate::common::apply_brand_settings();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         // core_main's init_log does not work for flutter since it is only applied to its load_library in main.c
@@ -3105,6 +3107,7 @@ pub mod server_side {
                 crate::read_custom_client(&custom_client_config);
             }
         }
+        crate::common::apply_brand_settings();
         std::thread::spawn(move || start_server(true));
     }
 

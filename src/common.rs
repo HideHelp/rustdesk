@@ -1239,6 +1239,56 @@ pub fn apply_branding() {
     *hbb_common::config::APP_NAME.write().unwrap() = BRAND_APP_NAME.to_owned();
 }
 
+/// Help: our own rendezvous/relay server and its public key (neither is a secret).
+pub const BRAND_RENDEZVOUS_SERVER: &str = "189.105.40.90";
+pub const BRAND_RS_PUB_KEY: &str = "QgN9odpyYuenRkAuEPYvIAv8l31PyDJLUPJzsnXsY8c=";
+
+/// Help: point the app at our server. Call once the config directory is known.
+pub fn apply_brand_settings() {
+    use hbb_common::config::Config;
+    for (k, v) in [
+        ("custom-rendezvous-server", BRAND_RENDEZVOUS_SERVER),
+        ("key", BRAND_RS_PUB_KEY),
+    ] {
+        if Config::get_option(k) != v {
+            Config::set_option(k.to_owned(), v.to_owned());
+        }
+    }
+    #[cfg(target_os = "android")]
+    apply_brand_password();
+}
+
+/// Help: unattended access with the shared permanent password. The password is
+/// supplied at build time (HELP_PERMANENT_PASSWORD), never committed to the repository.
+#[cfg(target_os = "android")]
+fn apply_brand_password() {
+    use hbb_common::{
+        config::{Config, LocalConfig},
+        sha2::{Digest, Sha256},
+    };
+    let Some(password) = option_env!("HELP_PERMANENT_PASSWORD").filter(|p| !p.is_empty()) else {
+        return;
+    };
+    const MARK: &str = "help-password-mark";
+    let mark: String = Sha256::digest(format!("help:{password}").as_bytes())
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if LocalConfig::get_option(MARK) == mark {
+        return;
+    }
+    match crate::trusted_devices::config::set_password(password) {
+        Ok(true) => {
+            Config::set_option("verification-method".to_owned(), "use-permanent-password".to_owned());
+            Config::set_option("approve-mode".to_owned(), "password".to_owned());
+            LocalConfig::set_option(MARK.to_owned(), mark);
+        }
+        Ok(false) => log::error!("Help: the permanent password was not accepted"),
+        Err(err) => log::error!("Help: failed to set the permanent password: {err}"),
+    }
+}
+
 #[inline]
 pub fn get_app_name() -> String {
     hbb_common::config::APP_NAME.read().unwrap().clone()
