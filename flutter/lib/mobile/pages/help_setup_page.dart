@@ -56,6 +56,8 @@ class _HelpSetupPageState extends State<HelpSetupPage>
     _batterySkipped = bind.mainGetLocalOption(key: _kOptBatterySkipped) == 'Y';
     // No floating window: it needs one more permission and is not required here.
     bind.mainSetLocalOption(key: kOptionDisableFloatingWindow, value: 'Y');
+    // Help manages the connection itself; the RustDesk scam warning is not shown.
+    bind.mainSetLocalOption(key: 'show-scam-warning', value: 'N');
     gFFI.serverModel.addListener(_onModel);
     gFFI.serverModel.checkAndroidPermission();
     _timer = periodic_immediate(const Duration(seconds: 3), () async {
