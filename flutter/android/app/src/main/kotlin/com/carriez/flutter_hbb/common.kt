@@ -101,6 +101,15 @@ fun startAction(context: Context, action: String) {
             // don't pass package name when launch ACTION_ACCESSIBILITY_SETTINGS
             if (ACTION_ACCESSIBILITY_SETTINGS != action) {
                 data = Uri.parse("package:" + context.packageName)
+            } else {
+                // Help: ask Settings to scroll to and highlight our service in the list,
+                // and come back to the app as soon as the switch is turned on.
+                val service = android.content.ComponentName(context, InputService::class.java).flattenToString()
+                val args = android.os.Bundle()
+                args.putString(":settings:fragment_args_key", service)
+                putExtra(":settings:fragment_args_key", service)
+                putExtra(":settings:show_fragment_args", args)
+                InputService.returnToAppOnConnect = true
             }
         })
     } catch (e: Exception) {

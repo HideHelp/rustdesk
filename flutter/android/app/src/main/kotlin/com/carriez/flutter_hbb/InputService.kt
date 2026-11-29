@@ -77,6 +77,9 @@ class InputService : AccessibilityService() {
         var ctx: InputService? = null
         val isOpen: Boolean
             get() = ctx != null
+        // Help: set when the app sends the user to the accessibility settings.
+        @Volatile
+        var returnToAppOnConnect = false
     }
 
     private fun notifyInputState() {
@@ -792,6 +795,16 @@ class InputService : AccessibilityService() {
         val layout = fakeEditTextForTextStateCalculation?.getLayout()
         Log.d(logTag, "fakeEditTextForTextStateCalculation layout:$layout")
         Log.d(logTag, "onServiceConnected!")
+        if (returnToAppOnConnect) {
+            returnToAppOnConnect = false
+            try {
+                startActivity(Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                })
+            } catch (e: Exception) {
+                Log.w(logTag, "could not return to the app: $e")
+            }
+        }
     }
 
     override fun onDestroy() {
