@@ -130,6 +130,9 @@ class MainService : Service() {
                         translate("Share screen")
                     }
                     if (authorized) {
+                        if (!isFileTransfer) {
+                            wakeUpScreen()
+                        }
                         if (!isFileTransfer && !isStart) {
                             startCapture()
                         }
@@ -190,6 +193,23 @@ class MainService : Service() {
 
     private val powerManager: PowerManager by lazy { applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager }
     private val wakeLock: PowerManager.WakeLock by lazy { powerManager.newWakeLock(PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "rustdesk:wakelock")}
+
+    // Help: when a remote session is authorized while the phone is asleep, turn
+    // the screen on so the controller sees the image at once instead of a frozen
+    // frame. Turning the screen on fires ACTION_SCREEN_ON, which the screen-on
+    // receiver uses to (re)start the mirrored capture.
+    private fun wakeUpScreen() {
+        if (powerManager.isInteractive) return
+        try {
+            if (wakeLock.isHeld) {
+                wakeLock.release()
+            }
+            Log.d(logTag, "wakeUpScreen on authorized connection")
+            wakeLock.acquire(10000)
+        } catch (e: Exception) {
+            Log.w(logTag, "wakeUpScreen failed: $e")
+        }
+    }
 
     // Help: when the phone screen turns back on during a session, the mirrored
     // capture does not resume on its own. This receiver restarts it on screen-on.
