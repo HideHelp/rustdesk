@@ -333,12 +333,27 @@ jobs:
         shell: bash
         env:
           JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+          HELP_KEYSTORE_BASE64: ${{ secrets.HELP_KEYSTORE_BASE64 }}
+          HELP_KEYSTORE_PASSWORD: ${{ secrets.HELP_KEYSTORE_PASSWORD }}
         run: |
           export PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH
           # Increase Gradle JVM memory for CI builds
           sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
-          # temporary use debug sign config
-          sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
+          # Help: sign with our own permanent key when the repository secrets are set,
+          # otherwise fall back to the throwaway debug key (test builds only).
+          if [ -n "${HELP_KEYSTORE_BASE64}" ] && [ -n "${HELP_KEYSTORE_PASSWORD}" ]; then
+            echo "${HELP_KEYSTORE_BASE64}" | base64 -d > ./flutter/android/app/help-release.jks
+            {
+              echo "storeFile=help-release.jks"
+              echo "storePassword=${HELP_KEYSTORE_PASSWORD}"
+              echo "keyAlias=help"
+              echo "keyPassword=${HELP_KEYSTORE_PASSWORD}"
+            } > ./flutter/android/key.properties
+            echo "Signing with the Help release key"
+          else
+            echo "::warning::HELP_KEYSTORE_BASE64 / HELP_KEYSTORE_PASSWORD secrets are not set, using the debug key"
+            sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
+          fi
           mv ./flutter/android/app/src/main/jniLibs/arm64-v8a/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/arm64-v8a/librustdesk.so
           cp ${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so ./flutter/android/app/src/main/jniLibs/arm64-v8a/
           mv ./flutter/android/app/src/main/jniLibs/armeabi-v7a/liblibrustdesk.so ./flutter/android/app/src/main/jniLibs/armeabi-v7a/librustdesk.so
