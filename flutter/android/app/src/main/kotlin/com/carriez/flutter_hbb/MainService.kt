@@ -14,8 +14,10 @@ import android.annotation.SuppressLint
 import android.app.*
 import android.app.PendingIntent.FLAG_IMMUTABLE
 import android.app.PendingIntent.FLAG_UPDATE_CURRENT
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
@@ -189,15 +191,9 @@ class MainService : Service() {
     private val powerManager: PowerManager by lazy { applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager }
     private val wakeLock: PowerManager.WakeLock by lazy { powerManager.newWakeLock(PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "rustdesk:wakelock")}
 
-    // Help: while a session is capturing, keep the screen on (dimmed) so the mirrored
-    // display keeps producing frames; without this the image freezes when the phone
-    // screen turns off. Released in stopCapture.
-    private val captureWakeLock: PowerManager.WakeLock by lazy {
-        powerManager.newWakeLock(
-            PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
-            "rustdesk:capture"
-        ).apply { setReferenceCounted(false) }
-    }
+    // Help: when the phone screen turns back on during a session, the mirrored
+    // capture does not resume on its own. This receiver restarts it on screen-on.
+    private var screenOnReceiver: BroadcastReceiver? = null
 
     companion object {
         private var _isReady = false // media permission ready status
@@ -267,9 +263,36 @@ class MainService : Service() {
         FFI.setInputServiceOpen(InputService.isOpen)
 
         createForegroundNotification()
+        registerScreenOnReceiver()
+    }
+
+    private fun registerScreenOnReceiver() {
+        if (screenOnReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action != Intent.ACTION_SCREEN_ON) return
+                if (!isStart || mediaProjection == null) return
+                serviceHandler?.post {
+                    try {
+                        if (!isStart || mediaProjection == null) return@post
+                        stopCapture()
+                        FFI.refreshScreen()
+                        startCapture()
+                    } catch (e: Exception) {
+                        Log.w(logTag, "restart capture on screen-on failed: $e")
+                    }
+                }
+            }
+        }
+        registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_ON))
+        screenOnReceiver = receiver
     }
 
     override fun onDestroy() {
+        screenOnReceiver?.let {
+            try { unregisterReceiver(it) } catch (e: Exception) {}
+            screenOnReceiver = null
+        }
         checkMediaPermission()
         stopService(Intent(this, FloatingWindowService::class.java))
         super.onDestroy()
@@ -620,11 +643,6 @@ class MainService : Service() {
         captureRestartInVoiceCall = false
         checkMediaPermission()
         _isStart = true
-        try {
-            if (!captureWakeLock.isHeld) captureWakeLock.acquire()
-        } catch (e: Exception) {
-            Log.w(logTag, "capture wakelock acquire failed: $e")
-        }
         FFI.setFrameRawEnable("video",true)
         MainActivity.rdClipboardManager?.setCaptureStarted(_isStart)
         return true
@@ -650,11 +668,6 @@ class MainService : Service() {
         captureRestartInVoiceCall = false
         FFI.setFrameRawEnable("video",false)
         _isStart = false
-        try {
-            if (captureWakeLock.isHeld) captureWakeLock.release()
-        } catch (e: Exception) {
-            Log.w(logTag, "capture wakelock release failed: $e")
-        }
         MainActivity.rdClipboardManager?.setCaptureStarted(_isStart)
         // release video
         if (reuseVirtualDisplay) {
