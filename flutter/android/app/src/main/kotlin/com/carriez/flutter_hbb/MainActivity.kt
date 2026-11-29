@@ -358,6 +358,12 @@ class MainActivity : FlutterActivity() {
                     )
                     result.success(true)
                 }
+                "help_oem_brand" -> {
+                    result.success(Build.MANUFACTURER.lowercase())
+                }
+                "help_oem_autostart" -> {
+                    result.success(openAutoStartSettings(this))
+                }
                 "stop_input" -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                         InputService.ctx?.disableSelf()

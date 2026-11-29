@@ -30,7 +30,7 @@ const _kShieldSvg = '''
 <path fill="#FFFFFF" d="M627,125 C500,205 360,262 215,296 L215,400 C215,620 250,830 627,1068 Z"/>
 </svg>''';
 
-enum _HelpStep { welcome, screen, control, background, done }
+enum _HelpStep { welcome, notify, screen, control, background, done }
 
 class HelpSetupPage extends StatefulWidget {
   const HelpSetupPage({Key? key}) : super(key: key);
@@ -42,6 +42,8 @@ class HelpSetupPage extends StatefulWidget {
 class _HelpSetupPageState extends State<HelpSetupPage>
     with WidgetsBindingObserver {
   bool _started = false;
+  bool _notifyOk = false;
+  String _brand = '';
   bool _batteryOk = false;
   bool _batterySkipped = false;
   bool _batteryAsked = false;
@@ -58,6 +60,9 @@ class _HelpSetupPageState extends State<HelpSetupPage>
     bind.mainSetLocalOption(key: kOptionDisableFloatingWindow, value: 'Y');
     // Help manages the connection itself; the RustDesk scam warning is not shown.
     bind.mainSetLocalOption(key: 'show-scam-warning', value: 'N');
+    gFFI.invokeMethodWithResult<String>('help_oem_brand').then((v) {
+      if (mounted) setState(() => _brand = (v ?? '').toLowerCase());
+    });
     gFFI.serverModel.addListener(_onModel);
     gFFI.serverModel.checkAndroidPermission();
     _timer = periodic_immediate(const Duration(seconds: 3), () async {
@@ -90,12 +95,17 @@ class _HelpSetupPageState extends State<HelpSetupPage>
     gFFI.invokeMethod("check_service");
     final ok =
         await AndroidPermissionManager.check(kRequestIgnoreBatteryOptimizations);
-    if (mounted) setState(() => _batteryOk = ok);
+    final notifyOk = await AndroidPermissionManager.check(kAndroid13Notification);
+    if (mounted) setState(() {
+      _batteryOk = ok;
+      _notifyOk = notifyOk;
+    });
   }
 
   _HelpStep get _step {
     final m = gFFI.serverModel;
     if (!_started) return _HelpStep.welcome;
+    if (!_notifyOk) return _HelpStep.notify;
     if (!m.mediaOk) return _HelpStep.screen;
     if (!m.inputOk) return _HelpStep.control;
     if (!_batteryOk && !_batterySkipped) return _HelpStep.background;
@@ -105,6 +115,10 @@ class _HelpSetupPageState extends State<HelpSetupPage>
   void _start() {
     bind.mainSetLocalOption(key: _kOptSetupStarted, value: 'Y');
     setState(() => _started = true);
+  }
+
+  void _askNotify() {
+    AndroidPermissionManager.request(kAndroid13Notification).then((_) => _refresh());
   }
 
   void _askScreen() {
@@ -124,6 +138,18 @@ class _HelpSetupPageState extends State<HelpSetupPage>
     setState(() => _batteryAsked = true);
     AndroidPermissionManager.request(kRequestIgnoreBatteryOptimizations)
         .then((_) => _refresh());
+  }
+
+  static const _autoStartBrands = {
+    'xiaomi', 'redmi', 'poco', 'huawei', 'honor', 'oppo', 'realme',
+    'oneplus', 'vivo', 'iqoo', 'asus', 'letv', 'meizu', 'samsung',
+    'tecno', 'infinix', 'itel', 'blackview'
+  };
+
+  bool get _needsAutoStart => _autoStartBrands.contains(_brand);
+
+  void _openAutoStart() {
+    gFFI.invokeMethod('help_oem_autostart');
   }
 
   void _skipBackground() {
@@ -149,9 +175,21 @@ class _HelpSetupPageState extends State<HelpSetupPage>
           onPressed: _start,
         );
         break;
-      case _HelpStep.screen:
+      case _HelpStep.notify:
         body = _stepBody(
           stepNo: 1,
+          title: 'Stay reachable',
+          lines: const [
+            'Tap the green button below',
+            'A window will appear. Tap "Allow"',
+          ],
+          button: 'Continue',
+          onPressed: _askNotify,
+        );
+        break;
+      case _HelpStep.screen:
+        body = _stepBody(
+          stepNo: 2,
           title: 'Show your screen',
           lines: const [
             'Tap the green button below',
@@ -166,7 +204,7 @@ class _HelpSetupPageState extends State<HelpSetupPage>
         break;
       case _HelpStep.background:
         body = _stepBody(
-          stepNo: 3,
+          stepNo: 4,
           title: 'Keep Help running',
           lines: const [
             'Tap the green button below',
@@ -174,13 +212,45 @@ class _HelpSetupPageState extends State<HelpSetupPage>
           ],
           button: 'Continue',
           onPressed: _askBackground,
-          footer: _batteryAsked
-              ? TextButton(
+          footer: Column(
+            children: [
+              if (_needsAutoStart) ...[
+                const SizedBox(height: 8),
+                const Text('On this phone, also allow Autostart:',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 17, color: _kHelpTextSoft)),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  height: 56,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _kHelpGreen,
+                      side: const BorderSide(color: _kHelpGreen, width: 2),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(28)),
+                      textStyle: const TextStyle(
+                          fontSize: 20, fontWeight: FontWeight.w600),
+                    ),
+                    onPressed: _openAutoStart,
+                    child: const Text('Open autostart settings'),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 8, left: 4, right: 4),
+                  child: Text('Find Help in the list and turn it on, then come back.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 16, color: _kHelpTextSoft)),
+                ),
+              ],
+              if (_batteryAsked)
+                TextButton(
                   onPressed: _skipBackground,
-                  child: const Text('Skip this step',
+                  child: const Text('Done / skip this step',
                       style: TextStyle(fontSize: 17, color: _kHelpTextSoft)),
-                )
-              : null,
+                ),
+            ],
+          ),
         );
         break;
       case _HelpStep.done:
@@ -311,7 +381,7 @@ class _HelpSetupPageState extends State<HelpSetupPage>
             children: [
               _shield(56),
               const SizedBox(width: 14),
-              Text('Step $stepNo of 3',
+              Text('Step $stepNo of 4',
                   style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
@@ -357,7 +427,7 @@ class _HelpSetupPageState extends State<HelpSetupPage>
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        _stepHeader(2, 'Let your family tap for you'),
+        _stepHeader(3, 'Let your family tap for you'),
         _numbered(const [
           'Tap the green button below',
           'Tap "Help Input" in the list',
