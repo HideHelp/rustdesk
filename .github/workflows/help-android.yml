@@ -366,7 +366,6 @@ jobs:
           prerelease: true
           tag_name: help-latest
           name: Help (test build)
-          target_commitish: ${{ github.sha }}
           body: |
             Test build of the Help app for Android (arm64 + armv7 phones and tablets).
             Built from commit ${{ github.sha }}.
