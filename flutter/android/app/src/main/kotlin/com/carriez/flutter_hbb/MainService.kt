@@ -14,10 +14,8 @@ import android.annotation.SuppressLint
 import android.app.*
 import android.app.PendingIntent.FLAG_IMMUTABLE
 import android.app.PendingIntent.FLAG_UPDATE_CURRENT
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
@@ -194,10 +192,15 @@ class MainService : Service() {
     private val powerManager: PowerManager by lazy { applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager }
     private val wakeLock: PowerManager.WakeLock by lazy { powerManager.newWakeLock(PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "rustdesk:wakelock")}
 
-    // Help: when a remote session is authorized while the phone is asleep, turn
-    // the screen on so the controller sees the image at once instead of a frozen
-    // frame. Turning the screen on fires ACTION_SCREEN_ON, which the screen-on
-    // receiver uses to (re)start the mirrored capture.
+    // Help: the mirrored capture freezes whenever the phone screen is off, and on
+    // some OEMs a screen-on restart tears down the projection. Instead, hold a
+    // wake lock for the whole active session so the screen stays on while a peer
+    // is connected; it is released when capture stops, so an idle phone sleeps.
+    private val captureWakeLock: PowerManager.WakeLock by lazy { powerManager.newWakeLock(PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "rustdesk:capture")}
+
+    // Help: when a session is authorized while the phone is asleep, turn the
+    // screen on so the mirrored capture has something to show at once. The
+    // capture wake lock then keeps it on for the rest of the session.
     private fun wakeUpScreen() {
         if (powerManager.isInteractive) return
         try {
@@ -210,10 +213,6 @@ class MainService : Service() {
             Log.w(logTag, "wakeUpScreen failed: $e")
         }
     }
-
-    // Help: when the phone screen turns back on during a session, the mirrored
-    // capture does not resume on its own. This receiver restarts it on screen-on.
-    private var screenOnReceiver: BroadcastReceiver? = null
 
     companion object {
         private var _isReady = false // media permission ready status
@@ -283,36 +282,9 @@ class MainService : Service() {
         FFI.setInputServiceOpen(InputService.isOpen)
 
         createForegroundNotification()
-        registerScreenOnReceiver()
-    }
-
-    private fun registerScreenOnReceiver() {
-        if (screenOnReceiver != null) return
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action != Intent.ACTION_SCREEN_ON) return
-                if (!isStart || mediaProjection == null) return
-                serviceHandler?.post {
-                    try {
-                        if (!isStart || mediaProjection == null) return@post
-                        stopCapture()
-                        FFI.refreshScreen()
-                        startCapture()
-                    } catch (e: Exception) {
-                        Log.w(logTag, "restart capture on screen-on failed: $e")
-                    }
-                }
-            }
-        }
-        registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_ON))
-        screenOnReceiver = receiver
     }
 
     override fun onDestroy() {
-        screenOnReceiver?.let {
-            try { unregisterReceiver(it) } catch (e: Exception) {}
-            screenOnReceiver = null
-        }
         checkMediaPermission()
         stopService(Intent(this, FloatingWindowService::class.java))
         super.onDestroy()
@@ -663,6 +635,9 @@ class MainService : Service() {
         captureRestartInVoiceCall = false
         checkMediaPermission()
         _isStart = true
+        if (!captureWakeLock.isHeld) {
+            try { captureWakeLock.acquire() } catch (e: Exception) { Log.w(logTag, "captureWakeLock acquire failed: $e") }
+        }
         FFI.setFrameRawEnable("video",true)
         MainActivity.rdClipboardManager?.setCaptureStarted(_isStart)
         return true
@@ -684,6 +659,9 @@ class MainService : Service() {
     @Synchronized
     fun stopCapture() {
         Log.d(logTag, "Stop Capture")
+        if (captureWakeLock.isHeld) {
+            try { captureWakeLock.release() } catch (e: Exception) {}
+        }
         captureRestartPending = false
         captureRestartInVoiceCall = false
         FFI.setFrameRawEnable("video",false)
